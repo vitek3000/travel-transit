@@ -11,7 +11,8 @@ uses — so nothing depends on which station is «the main one».
 * `direct` picks the trips that go from the one place to the other after (or before) a moment. A train that calls at
   several stations of a city is one journey: the pair of stations with the shortest way from door to door, the road to
   a station guessed from the straight line (`ROAD_MIN_PER_KM`);
-* a station that lies within the radius of both places (Hong Kong and Shenzhen are 30 km apart) belongs to the nearer.
+* a station that lies within the radius of both places (Hong Kong and Shenzhen are 30 km apart) belongs to the nearer,
+  and one that keeps another time than the nearest station of a place is across a border: it is not a station of it.
 
 Pure code: no network, no clock.
 """
@@ -168,7 +169,16 @@ def _sides(stops: Mapping[str, dict], asked: Between) -> tuple[dict[str, float],
             first[stop_id] = to_a
         elif to_b <= asked.radius_km:
             second[stop_id] = to_b
-    return first, second
+    return _same_clock(first, stops), _same_clock(second, stops)
+
+
+def _same_clock(side: dict[str, float], stops: Mapping[str, dict]) -> dict[str, float]:
+    """Only the stations that keep the clock of the nearest one: Shenzhen is 30 km from Hong Kong, but behind a
+    border, and its stations are not stations of Hong Kong."""
+    if not side:
+        return side
+    clock = stops[min(side, key=lambda stop_id: side[stop_id])].get("tz")
+    return {stop_id: km for stop_id, km in side.items() if stops[stop_id].get("tz") == clock}
 
 
 def _best_pair(trip: dict, stops: Mapping[str, dict], first: dict, second: dict, asked: Between) -> tuple | None:
