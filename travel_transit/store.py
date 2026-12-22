@@ -1,5 +1,9 @@
-"""A small SQLite file next to the service: the requests sent to Transitous (for the pace and the daily limit) and the
-answers kept for a few hours.
+"""What the service remembers: the requests sent to Transitous (for the pace and the daily limit) and the answers kept
+for a few hours.
+
+`AnswerStore` is the interface, four things: `get` and `put` an answer, `book` the moment of the next request, and
+`calls_last_day`. `Store`, the default, keeps them in a small SQLite file next to the service. A program that uses
+this package as a library on a server without a disk gives an object of its own with the same four methods.
 
 Every request books its moment in the table before it is sent, inside one write transaction, so two threads or two
 processes of the service sharing the file still keep the pace together. Rows older than two days are deleted, and an
@@ -12,6 +16,7 @@ import time
 import zlib
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 DAY_S = 24 * 3600
 
@@ -34,7 +39,34 @@ class Busy(Exception):
         super().__init__("too many requests are waiting for their turn")
 
 
+class AnswerStore(Protocol):
+    """The interface of a store. It must hold across every thread, process and server that asks Transitous under one
+    contact: the limits of the usage policy are for all of them together. `Store` is the example to follow."""
+
+    def get(self, key: str) -> bytes | None:
+        """The answer kept under `key`, or None when there is none or it has expired. A key is plain text of at most
+        about 250 characters."""
+        ...
+
+    def put(self, key: str, body: bytes, ttl_s: float) -> None:
+        """Keep an answer for `ttl_s` seconds, in place of the one kept under the same key."""
+        ...
+
+    def book(self, *, min_interval_s: float, daily_limit: int, max_wait_s: float) -> float:
+        """Book the moment the next request may start and return it (seconds since the epoch; the caller waits for
+        it): now, or `min_interval_s` after the last moment booked. One atomic step: two callers never get moments
+        closer than that. Raises `DailyLimitReached` when `daily_limit` moments were booked in the last 24 hours, and
+        `Busy` when the turn is more than `max_wait_s` away; neither books anything."""
+        ...
+
+    def calls_last_day(self) -> int:
+        """How many moments were booked in the last 24 hours."""
+        ...
+
+
 class Store:
+    """The SQLite store (`AnswerStore`)."""
+
     def __init__(self, path: Path, *, clock: Callable[[], float] = time.time):
         self._path = path
         self._clock = clock
