@@ -128,6 +128,12 @@ def test_a_station_near_both_places_belongs_to_the_nearer_one():
     assert [(j["legs"][0]["from"]["name"], j["legs"][0]["to"]["name"]) for j in here] == [("Futian", "Hkwestkowloon")]
 
 
+def test_a_station_across_a_border_is_not_a_station_of_the_city():
+    found = direct(slim(fixture("board_guangzhou.json")), between(b=HONG_KONG))
+    # G3809 and C7017 end in Shenzhen, within 30 km of Hong Kong but on another clock
+    assert [(j["legs"][0]["line"], j["legs"][0]["to"]["name"]) for j in found.journeys] == [("G6517", "Hkwestkowloon")]
+
+
 def test_a_train_that_left_before_the_moment_is_not_offered_unless_it_can_be_caught_at_a_later_station():
     found = direct(slim(fixture("board_guangzhou.json")), between(EIGHT + timedelta(minutes=17)))
     assert [(j["legs"][0]["line"], j["legs"][0]["from"]["name"]) for j in found.journeys] == [
