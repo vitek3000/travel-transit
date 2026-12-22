@@ -2,15 +2,30 @@
 the service gentler, never harder on Transitous."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from travel_transit import __version__
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
+DB_NAME = "travel-transit.sqlite3"
+
+
+def default_db() -> Path:
+    """Next to the project when it runs from its folder; in the home folder when it is installed as a package (its own
+    folder is then `site-packages`, no place for data)."""
+    if (PROJECT_DIR / "pyproject.toml").is_file():
+        return PROJECT_DIR / "data" / DB_NAME
+    return Path.home() / ".travel-transit" / DB_NAME
+
 
 TRANSITOUS_URL = "https://api.transitous.org"
 PLAN_PATH = "/api/v1/plan"
+# The questions about the stations of a city (0.4.0) need a newer version of the API than the door-to-door one, which
+# stays on v1: its answers are what they were
+BOARD_PATH = "/api/v6/stoptimes"
+STATIONS_PLAN_PATH = "/api/v6/plan"
+STOPS_PATH = "/api/v6/map/stops"
 CONTACT = "https://github.com/vitek3000/travel-transit"
 DAILY_LIMIT = 700  # requests in any 24 hours; Transitous asks to talk to them first above about 720
 MIN_INTERVAL_S = 1.0  # at most one request a second
@@ -23,7 +38,7 @@ MAX_WAIT_S = 30.0  # a request that would queue longer than this for its turn is
 class Settings:
     host: str = "127.0.0.1"
     port: int = 8790
-    db_path: Path = PROJECT_DIR / "data" / "travel-transit.sqlite3"
+    db_path: Path = field(default_factory=default_db)
     transitous_url: str = TRANSITOUS_URL
     contact: str = CONTACT
     daily_limit: int = DAILY_LIMIT
