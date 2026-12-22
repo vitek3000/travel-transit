@@ -1,7 +1,7 @@
 [project]
 name = "travel-transit"
-version = "0.3.0"
-description = "A small, polite HTTP service that asks Transitous for public-transport journeys."
+version = "0.4.0"
+description = "A small, polite service (and library) that asks Transitous for public-transport journeys."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
@@ -17,6 +17,15 @@ dev = [
     "ruff>=0.17.2",
 ]
 
+# `pip install git+https://github.com/vitek3000/travel-transit` builds it with this
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["travel_transit"]
+
+# uv, in this folder, runs the package from its files: nothing is built for `uv sync` and `uv run`
 [tool.uv]
 package = false
 
