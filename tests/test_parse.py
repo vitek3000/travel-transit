@@ -22,7 +22,13 @@ def test_a_train_leg_names_the_operator_the_line_the_headsign_and_both_stops():
     assert train["operator_url"] == "http://www.belgiantrain.be/"
     assert train["line"] == "IC 518"
     assert train["headsign"] == "Eupen"
-    assert train["from"] == {"name": "Bruxelles-Central", "lat": 50.84565, "lon": 4.3568, "track": "3"}
+    assert train["from"] == {
+        "name": "Bruxelles-Central",
+        "lat": 50.84565,
+        "lon": 4.3568,
+        "track": "3",
+        "stop_id": "be-sncb_8813003",
+    }
     assert train["to"]["name"] == "Liège-Guillemins"
     assert (train["departure"], train["arrival"], train["duration_min"]) == (
         "2026-11-09T20:01:00+01:00",
