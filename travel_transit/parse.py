@@ -95,6 +95,9 @@ def _place(raw: dict, names: dict[str, str | None]) -> dict:
     track = _track(raw)
     if track is not None:
         place["track"] = track
+    stop_id = _text(raw.get("stopId"))
+    if stop_id is not None:
+        place["stop_id"] = stop_id
     return place
 
 
@@ -116,7 +119,8 @@ def _geometry(raw: Any, ends: list[dict]) -> list[list[float]] | None:
     return [[lat, lon] for lat, lon in thin(line)]
 
 
-def _line(raw: dict) -> str | None:
+def line_name(raw: dict) -> str | None:
+    """The name of a line as people read it, whichever field the timetable put it in."""
     return _text(raw.get("displayName")) or _text(raw.get("routeShortName")) or _text(raw.get("tripShortName"))
 
 
@@ -131,7 +135,7 @@ def _leg(raw: dict, names: dict[str, str | None]) -> dict:
     leg: dict[str, Any] = {
         "mode": mode,
         "operator": _text(raw.get("agencyName")) if transit else None,
-        "line": _line(raw) if transit else None,
+        "line": line_name(raw) if transit else None,
         "headsign": _text(raw.get("headsign")) if transit else None,
         "from": origin,
         "to": destination,
