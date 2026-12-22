@@ -37,7 +37,7 @@ Settings, all optional, from environment variables:
 ### `GET /health`
 
 ```json
-{"status": "ok", "version": "0.3.0", "requests_last_24h": 12, "daily_limit": 700}
+{"status": "ok", "version": "0.4.0", "requests_last_24h": 12, "daily_limit": 700}
 ```
 
 ### `POST /journeys`
@@ -104,6 +104,74 @@ Answer (shortened):
 * A journey with a cancelled leg is left out, and so is a journey that is only a walk.
 * An empty `journeys` list is a real answer: Transitous has nothing for that time. Timetables that are not published
   yet (a winter timetable in October, say) come back empty too.
+* `stations` (0.4.0): `"off"` (the default) asks from door to door and nothing else, exactly as before 0.4.0. With
+  `"auto"`, when nothing goes from door to door, the next question is asked in its place.
+
+### `POST /between-stations` (0.4.0)
+
+«Which trains go between these two cities», over **all** the stations of both. The question from door to door walks to
+the first stop, so it finds nothing where the stations are 10–30 km from the middle of the city and the metro is not
+in the timetable data (all of mainland China). This one does not need to know which station is the main one.
+
+```json
+{
+  "from": {"lat": 23.1291, "lon": 113.2644},
+  "to": {"lat": 22.5431, "lon": 114.0579},
+  "time": "2026-12-23T09:30:00+08:00",
+  "arrive_by": false,
+  "radius_km": 30,
+  "max": 40,
+  "modes": "rail"
+}
+```
+
+* `radius_km` is 1 to 30 (30 by default): how far from its point a station may be. A station near both points belongs
+  to the nearer one.
+* `modes` is `rail` (every train but the metro) or `bus` (long-distance coaches).
+* `max` is 1 to 100 (40 by default): the journeys nearest in time to the moment asked.
+
+Answer (shortened): the journeys have the shape of `/journeys`, and `board` says what the station boards came to.
+
+```json
+{
+  "journeys": [
+    {
+      "duration_min": 36, "transfers": 0,
+      "departure": "2026-12-23T09:30:00+08:00", "arrival": "2026-12-23T10:06:00+08:00",
+      "found_by": "stations", "access_km_from": 15.3, "access_km_to": 8.4,
+      "legs": [
+        {"mode": "train", "line": "G3813", "headsign": "Fuzhounan",
+         "from": {"name": "Guangzhounan", "local_name": "广州南", "lat": 22.99141, "lon": 113.26404,
+                  "track": null, "stop_id": "cn-china-railway_IZQ"},
+         "to": {"name": "Shenzhenbei", "local_name": "深圳北", "lat": 22.61204, "lon": 114.02395,
+                "track": null, "stop_id": "cn-china-railway_IOQ"},
+         "departure": "2026-12-23T09:30:00+08:00", "arrival": "2026-12-23T10:06:00+08:00", "duration_min": 36}
+      ]
+    }
+  ],
+  "board": {
+    "direct": 90, "since": "2026-12-23T09:30:00+08:00", "until": "2026-12-23T14:00:00+08:00", "complete": true,
+    "origins": [{"name": "Guangzhounan", "local_name": "广州南", "km": 15.3, "trains": 42, "…": "…"}],
+    "destinations": [{"name": "Shenzhenbei", "local_name": "深圳北", "km": 8.4, "trains": 46, "…": "…"}]
+  },
+  "cached": false
+}
+```
+
+* **The journey starts and ends at the stations.** `access_km_from` and `access_km_to` are the straight line from the
+  points asked: the way to the station and from it is the caller's to add.
+* `found_by` is `stations` for a direct train and `stations_changes` for a journey with changes, which is asked for
+  only when no train is direct. (`door` is a journey of `/journeys`.) Transitous «walks» to a station 15 km away in a
+  straight line; those walks are not real and are cut off.
+* A train that calls at several stations of a city is one journey, with the pair of stations that makes the shortest
+  way from door to door, a kilometre to a station counted as two minutes.
+* `name` is in Latin letters as tickets print it, where the timetable has it; `local_name` is the name in the local
+  script when it is another one. `stop_id` is new in `/journeys` too; `local_name` is always `null` there.
+* `board.direct` counts all the direct trains found from `since` to `until`. The boards are read three hours at a time
+  until there are 8 direct trains and at least three hours were looked through, or 15 hours are over; with `arrive_by`,
+  backwards from the moment. `complete: false`: a part of that time could not be read, there may be more trains.
+* An answer costs one request a page (one to six), one for each city's station names (kept for a month) and one more
+  when no train is direct.
 
 Errors are JSON with a `detail`:
 
@@ -113,7 +181,35 @@ Errors are JSON with a `detail`:
 | 429 | the daily limit is reached; `Retry-After` says when a place frees |
 | 502 | Transitous refused the request or sent something that is not a plan |
 | 503 | Transitous cannot be reached, asks to slow down, or too many requests wait for their turn |
-| 504 | Transitous did not answer within 10 seconds (after one more try) |
+| 504 | Transitous did not answer within 10 seconds, 25 for a station board (after one more try) |
+
+## Use it as a library
+
+```bash
+pip install git+https://github.com/vitek3000/travel-transit
+```
+
+```python
+from travel_transit import Settings, StationsIn, TravelTransit, UpstreamError
+
+transit = TravelTransit(Settings(contact="https://example.org/contact"), store=MyStore())
+answer = transit.between_stations(StationsIn.model_validate({"from": {…}, "to": {…}, "time": "…"}))
+```
+
+`TravelTransit` answers the same questions without HTTP: `journeys(JourneysIn)`, `between_stations(StationsIn)` and
+`health()`; they raise `UpstreamError` (`status`, `detail`, `retry_after_s`). Calls wait for their turn, so call it from
+a thread, not from an event loop.
+
+The store is an interface of four methods, `travel_transit.AnswerStore`; `Store` (SQLite) is the default and the
+example to follow. A program on several servers must give one that all of them share, because the limits below are for
+all of them together:
+
+| Method | What it does |
+|---|---|
+| `get(key) -> bytes \| None` | the answer kept under a key, `None` when there is none or it has expired |
+| `put(key, body, ttl_s)` | keeps an answer for that many seconds |
+| `book(*, min_interval_s, daily_limit, max_wait_s) -> float` | books, in one atomic step, the moment the next request may start; raises `DailyLimitReached` or `Busy` |
+| `calls_last_day() -> int` | the moments booked in the last 24 hours |
 
 ## How it follows the Transitous usage policy
 
@@ -124,12 +220,17 @@ Errors are JSON with a `detail`:
     keep them together.
   * Every answer is kept for 6 hours: the same question in that time never reaches Transitous. Points are rounded to
     4 decimals (about 11 m) and times to the minute, so near-identical questions are one question.
-  * A request waits at most 10 seconds. A timeout, a dropped connection or a server error is tried once more, a
+  * The station boards go through the same booking, cache and errors. Their pages begin at fixed hours and their centre
+    is rounded to about a kilometre, so different questions about one city share them; of an answer of some megabytes
+    only the trains and their stops are kept. The names of the stations are kept for a month.
+  * A request waits at most 10 seconds (25 for a station board). A timeout, a dropped connection or a server error is tried once more, a
     refusal never, and a `429` from Transitous is passed on at once, not retried.
   * The service only answers the questions it is asked: no prefetching, no background jobs, no scraping loops.
     (Whoever needs bulk data should download the source datasets, as the policy says.)
 * **Contact.** Every request carries `User-Agent: travel-transit/<version> (+<contact>)`.
-* **The production API only** (`https://api.transitous.org/api/v1/plan`); never the staging host.
+* **The production API only** (`https://api.transitous.org`: `/api/v1/plan`, and for the stations `/api/v6/stoptimes`,
+  `/api/v6/plan` and `/api/v6/map/stops`); never the staging host. `fetchStops` and `radius`, which the stations need,
+  are marked experimental by MOTIS: an answer without them is read as «no trains», never guessed.
 * **Attribution.** Every answer carries `source`: the link to [the Transitous sources](https://transitous.org/sources/)
   and the OpenStreetMap credit. A program that shows these journeys must show both where it shows them, for example
   «Timetables: Transitous · © OpenStreetMap contributors», each linked.
@@ -143,12 +244,20 @@ list of sources and their licences is at <https://transitous.org/sources/>. Some
 and some exclude commercial use, which is why Transitous itself does not allow commercial use. The MIT licence of
 this repository covers its code only, not the data that passes through it.
 
-The test fixtures are trimmed, hand-edited samples in the shape of a Transitous answer.
+The trains of mainland China come from the feed `cn-china-railway`, made by
+[chinese-railway-gtfs](https://github.com/wensimehrp/chinese-railway-gtfs) and licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). A program that shows them must credit it, for example:
+«Trains in China: chinese-railway-gtfs (github.com/wensimehrp/chinese-railway-gtfs), CC BY 4.0, by way of Transitous».
+It is not an official timetable: check a train before buying a ticket.
+
+The test fixtures are trimmed, hand-edited samples in the shape of a Transitous answer (`board_guangzhou.json` holds
+five departures of that feed).
 
 ## Privacy
 
 * No keys and no accounts: Transitous needs neither.
-* What leaves the computer: the two points (rounded to 4 decimals), the time and whether it is an arrival time.
+* What leaves the computer: the two points (rounded to 4 decimals; to 2 for a station board), the time and whether it
+  is an arrival time.
   Names given in the request never leave the service.
 * The log holds the two points rounded to 3 decimals (about 100 m), the number of journeys found and whether they came
   from the cache. No names, no times, no client addresses (`python -m travel_transit` turns the web server's access
