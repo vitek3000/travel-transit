@@ -126,7 +126,8 @@ in the timetable data (all of mainland China). This one does not need to know wh
 ```
 
 * `radius_km` is 1 to 30 (30 by default): how far from its point a station may be. A station near both points belongs
-  to the nearer one.
+  to the nearer one, and a station that keeps another time than the nearest one of its place (Shenzhen, seen from Hong
+  Kong) is left out: it is across a border.
 * `modes` is `rail` (every train but the metro) or `bus` (long-distance coaches).
 * `max` is 1 to 100 (40 by default): the journeys nearest in time to the moment asked.
 
